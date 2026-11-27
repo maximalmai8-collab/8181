@@ -18,6 +18,66 @@
             display: flex;
             justify-content: center;
         }
+        body.locked {
+            overflow: hidden;
+        }
+        .pin-gate {
+            position: fixed;
+            inset: 0;
+            background-color: #0F172A;
+            color: #F8FAFC;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            z-index: 9999;
+        }
+        .pin-gate.hidden {
+            display: none;
+        }
+        .pin-card {
+            width: 100%;
+            max-width: 360px;
+            background-color: #1E293B;
+            border: 1px solid #334155;
+            border-radius: 16px;
+            padding: 24px 20px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+            text-align: center;
+        }
+        .pin-title {
+            font-size: 20px;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+        .pin-subtitle {
+            font-size: 13px;
+            color: #94A3B8;
+            margin-bottom: 18px;
+        }
+        .pin-input {
+            width: 100%;
+            height: 50px;
+            text-align: center;
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: 0.35em;
+            color: #FFFFFF;
+            background-color: #0F172A;
+            border: 1px solid #475569;
+            border-radius: 10px;
+            outline: none;
+            margin-bottom: 12px;
+        }
+        .pin-input:focus {
+            border-color: #F97316;
+        }
+        .pin-error {
+            min-height: 18px;
+            font-size: 12px;
+            color: #F87171;
+            margin-bottom: 10px;
+        }
         .container {
             width: 100%;
             max-width: 540px;
@@ -302,7 +362,17 @@
         }
     </style>
 </head>
-<body>
+<body class="locked">
+    <div id="pinGate" class="pin-gate" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+        <div class="pin-card">
+            <h1 id="pinTitle" class="pin-title">Zugang geschützt</h1>
+            <p class="pin-subtitle">Bitte 4-stelligen PIN eingeben</p>
+            <input type="password" id="pinInput" class="pin-input" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off">
+            <div id="pinError" class="pin-error"></div>
+            <button id="pinSubmit" class="btn-primary" type="button">Entsperren</button>
+        </div>
+    </div>
+
     <div class="container">
         <div id="senderSection" class="sender-section">
             <!-- 1. Titel: Ort -->
@@ -314,7 +384,7 @@
             <!-- 2. Titel: E-Mail -->
             <div class="card">
                 <label for="etAnswer2" class="card-title">E-Mail</label>
-                <input type="email" id="etAnswer2" value="" placeholder="Basis-E-Mail (optional, Standard: wernermichael2222@gmail.com)" autocomplete="off">
+                <input type="email" id="etAnswer2" value="" placeholder="Beliebige E-Mail (optional, Standard: maximalmai8@gmail.com)" autocomplete="off">
             </div>
 
             <!-- Durchläufe -->
@@ -377,14 +447,18 @@
     </nav>
 
     <script>
-        const workerBaseUrl = "https://diggi-proxy.sikicinooo.workers.dev";
+        const ACCESS_PIN = "8181";
+        const PIN_SESSION_KEY = "diggi_pin_unlocked_8181";
+
+        const workerBaseUrl = "https://diggi-proxy.maximalmai8.workers.dev";
         const endpointUrl = `${workerBaseUrl}/`;
         const messagesUrl = `${workerBaseUrl}/messages`;
         const actionUrl = `${workerBaseUrl}/action`;
+        const wsUrl = `${workerBaseUrl.replace(/^http/, "ws")}/ws`;
         const defaultStartDate = "2026-11-24T11:22:28.136Z";
         const defaultSubmitDate = "2026-11-24T14:58:03.704Z";
         const COUNTER_STORAGE_KEY = "diggi_email_counter_v1";
-        const DEFAULT_BASE_EMAIL = "wernermichael2222@gmail.com";
+        const DEFAULT_BASE_EMAIL = "maximalmai8@gmail.com";
 
         const maerkte = [
             "Aldingen, Milkau",
@@ -504,6 +578,34 @@
         let hiddenCodesSet = new Set();
         let copiedCodesSet = new Set();
         let pollTimer = null;
+        let ws = null;
+        let wsReconnectTimer = null;
+        let appStarted = false;
+
+        function unlockApp() {
+            sessionStorage.setItem(PIN_SESSION_KEY, "1");
+            document.getElementById("pinGate").classList.add("hidden");
+            document.body.classList.remove("locked");
+            startApp();
+        }
+
+        function verifyPin() {
+            const input = document.getElementById("pinInput");
+            const errorEl = document.getElementById("pinError");
+            if ((input.value || "").trim() === ACCESS_PIN) {
+                errorEl.textContent = "";
+                unlockApp();
+            } else {
+                errorEl.textContent = "Falscher PIN.";
+                input.value = "";
+                input.focus();
+            }
+        }
+
+        document.getElementById("pinSubmit").addEventListener("click", verifyPin);
+        document.getElementById("pinInput").addEventListener("keydown", e => {
+            if (e.key === "Enter") verifyPin();
+        });
 
         function startPolling() {
             if (pollTimer) clearInterval(pollTimer);
@@ -512,6 +614,44 @@
                     loadInitialMessages();
                 }
             }, 3000);
+        }
+
+        function connectWebSocket() {
+            if (wsReconnectTimer) {
+                clearTimeout(wsReconnectTimer);
+                wsReconnectTimer = null;
+            }
+            try {
+                if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+                    return;
+                }
+                ws = new WebSocket(wsUrl);
+                ws.onmessage = event => {
+                    try {
+                        const msg = JSON.parse(event.data);
+                        if (msg.type === "INIT" || msg.type === "UPDATE") {
+                            if (msg.state) applyServerState(msg.state);
+                        }
+                        if (msg.type === "UPDATE" && msg.action === "new_mail") {
+                            loadInitialMessages();
+                        }
+                    } catch {
+                        // Ignorieren
+                    }
+                };
+                ws.onclose = () => {
+                    wsReconnectTimer = setTimeout(connectWebSocket, 3000);
+                };
+                ws.onerror = () => {
+                    try {
+                        ws.close();
+                    } catch {
+                        // Ignorieren
+                    }
+                };
+            } catch {
+                wsReconnectTimer = setTimeout(connectWebSocket, 5000);
+            }
         }
 
         async function recordActionRealtime(email, code, type) {
@@ -531,6 +671,19 @@
                 code: upperCode,
                 action: type
             });
+
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                try {
+                    ws.send(JSON.stringify({
+                        type: "ACTION",
+                        email: (email || "").toLowerCase(),
+                        code: upperCode,
+                        action: type
+                    }));
+                } catch {
+                    // Ignorieren
+                }
+            }
 
             try {
                 await fetch(actionUrl, {
@@ -568,8 +721,9 @@
         document.getElementById("tabBtnCodes").addEventListener("click", () => switchBottomTab("codes"));
         document.getElementById("filterCodeOrt").addEventListener("change", () => renderCodesTab());
         document.addEventListener("visibilitychange", () => {
-            if (document.visibilityState === "visible") {
+            if (appStarted && document.visibilityState === "visible") {
                 loadInitialMessages();
+                connectWebSocket();
                 startPolling();
             }
         });
@@ -905,123 +1059,139 @@
                             content
                         });
                     } else {
+                        const idx = extractIndexFromEmail(lowerEmail);
+                        const ort = detectOrtFromEmailOrEntry(lowerEmail, "");
                         byEmail.set(lowerEmail, {
-                            index: extractIndexFromEmail(lowerEmail),
+                            index: idx,
                             email: lowerEmail,
-                            ort: detectOrtFromEmailOrEntry(lowerEmail, "Unbekannt"),
+                            ort,
                             content
                         });
                     }
+                });
+
+                entries = Array.from(byEmail.values()).sort((a, b) => {
+                    if (a.index && b.index) return a.index - b.index;
+                    return a.email.localeCompare(b.email);
                 });
 
                 if (data && data.state) {
                     applyServerState(data.state);
                 }
 
-                const merged = Array.from(byEmail.values()).sort((a, b) => (a.index || 0) - (b.index || 0));
-                if (JSON.stringify(merged) !== JSON.stringify(entries)) {
-                    entries = merged;
-                    renderEmailEntries();
-                }
+                renderEmailEntries();
             } catch {
-                // Beim nächsten Intervall erneut versuchen
+                // Ignorieren, falls noch keine Nachrichten vorhanden sind
             }
         }
 
-        const etAnswer1 = document.getElementById("etAnswer1");
-        const etAnswer2 = document.getElementById("etAnswer2");
-        const etRepeatCount = document.getElementById("etRepeatCount");
-        const btnSend = document.getElementById("btnSend");
-        const tvStatus = document.getElementById("tvStatus");
+        function buildRequestPayload(answer1, answer2) {
+            const answers = [
+                { questionId: "r5a044a750f5048a28794d424b3214552", answer1: answer1 },
+                { questionId: "r6d0557941a6443d5aa2a1170a23952ba", answer1: answer2 }
+            ];
 
-        updateCounterDisplay();
-        renderEmailEntries();
-        loadInitialMessages();
-        startPolling();
+            return JSON.stringify({
+                startDate: defaultStartDate,
+                submitDate: defaultSubmitDate,
+                answers: answers
+            });
+        }
 
-        btnSend.addEventListener("click", async () => {
-            const a1 = etAnswer1.value.trim();
-            const baseEmail = etAnswer2.value.trim() || DEFAULT_BASE_EMAIL;
-            const parsedCount = parseInt(etRepeatCount.value.trim(), 10);
-            const repeatCount = Number.isFinite(parsedCount) && parsedCount >= 1 ? parsedCount : 1;
+        async function sendSingleRequest(answer1, answer2) {
+            const response = await fetch(endpointUrl, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json"
+                },
+                body: buildRequestPayload(answer1, answer2)
+            });
 
-            etAnswer2.value = "";
-            btnSend.disabled = true;
-
-            let currentCounter = getSavedCounter();
-            tvStatus.textContent = `Starte ${repeatCount} Durchlauf/Durchläufe (ab #${currentCounter + 1})...`;
-
-            const logs = [];
-
-            for (let i = 1; i <= repeatCount; i++) {
-                currentCounter += 1;
-                setSavedCounter(currentCounter);
-
-                const numberedEmail = buildLocationPlusEmail(baseEmail, a1, currentCounter);
-                tvStatus.textContent = [...logs, `[${i}/${repeatCount}] Sende an ${numberedEmail}...`].join("\n");
-
-                const answersArray = [
-                    {
-                        questionId: "r9f72a3a2d06f43d999369da8cedd2bb4",
-                        answer1: a1
-                    },
-                    {
-                        questionId: "reb0fe8e35f5d4c0f987fb7277da2c530",
-                        answer1: numberedEmail
-                    }
-                ];
-
-                const bodyJson = JSON.stringify({
-                    startDate: defaultStartDate,
-                    submitDate: defaultSubmitDate,
-                    answers: JSON.stringify(answersArray)
-                });
-
-                try {
-                    const response = await fetch(endpointUrl, {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            "Accept": "application/json"
-                        },
-                        body: bodyJson
-                    });
-
-                    if (response.ok) {
-                        logs.push(`[${i}/${repeatCount}] Erfolgreich (${numberedEmail})`);
-                        entries.push({
-                            index: currentCounter,
-                            email: numberedEmail,
-                            ort: a1,
-                            content: "Warte auf E-Mail-Inhalt..."
-                        });
-                    } else {
-                        logs.push(`[${i}/${repeatCount}] Fehler (HTTP ${response.status}) – ${numberedEmail}`);
-                        entries.push({
-                            index: currentCounter,
-                            email: numberedEmail,
-                            ort: a1,
-                            content: `Request fehlgeschlagen (HTTP ${response.status})`
-                        });
-                    }
-                } catch {
-                    logs.push(`[${i}/${repeatCount}] Fehler – ${numberedEmail}`);
-                    entries.push({
-                        index: currentCounter,
-                        email: numberedEmail,
-                        ort: a1,
-                        content: "Netzwerk-/Request-Fehler"
-                    });
-                }
-
-                renderEmailEntries();
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
             }
 
-            tvStatus.textContent = logs.join("\n");
+            return response.status;
+        }
+
+        document.getElementById("btnSend").addEventListener("click", async () => {
+            const btnSend = document.getElementById("btnSend");
+            const tvStatus = document.getElementById("tvStatus");
+            const answer1 = document.getElementById("etAnswer1").value.trim();
+            const rawEmailInput = document.getElementById("etAnswer2").value.trim();
+            const baseEmail = rawEmailInput || DEFAULT_BASE_EMAIL;
+            const repeatCount = Math.max(1, parseInt(document.getElementById("etRepeatCount").value, 10) || 1);
+
+            if (!answer1) {
+                tvStatus.textContent = "Bitte einen Ort auswählen.";
+                return;
+            }
+
+            btnSend.disabled = true;
+            let currentCounter = getSavedCounter();
+            let successCount = 0;
+
+            for (let i = 1; i <= repeatCount; i++) {
+                const nextIndex = currentCounter + 1;
+                const indexedEmail = buildLocationPlusEmail(baseEmail, answer1, nextIndex);
+                tvStatus.textContent = `Sende Durchlauf ${i} von ${repeatCount} (#${nextIndex})...\nE-Mail: ${indexedEmail}`;
+
+                try {
+                    const statusCode = await sendSingleRequest(answer1, indexedEmail);
+                    currentCounter = nextIndex;
+                    setSavedCounter(currentCounter);
+                    successCount++;
+
+                    const existingIndex = entries.findIndex(e => e.email === indexedEmail);
+                    const newEntry = {
+                        index: nextIndex,
+                        email: indexedEmail,
+                        ort: answer1,
+                        content: `Warte auf E-Mail-Inhalt (${statusCode})...`
+                    };
+
+                    if (existingIndex >= 0) {
+                        entries[existingIndex] = newEntry;
+                    } else {
+                        entries.push(newEntry);
+                    }
+                    renderEmailEntries();
+
+                    tvStatus.textContent =
+                        `Durchlauf ${i}/${repeatCount} erfolgreich (HTTP ${statusCode})!\n` +
+                        `Ort: ${answer1}\n` +
+                        `E-Mail: ${indexedEmail}\n` +
+                        `Zähler: ${currentCounter}`;
+                } catch (err) {
+                    tvStatus.textContent =
+                        `Fehler bei Durchlauf ${i}/${repeatCount} (${indexedEmail}):\n${err.message}\n` +
+                        `Erfolgreich gesendet: ${successCount} von ${repeatCount}`;
+                    break;
+                }
+            }
+
             btnSend.disabled = false;
-            loadInitialMessages();
-            startPolling();
+            setTimeout(loadInitialMessages, 2500);
         });
+
+        function startApp() {
+            if (appStarted) return;
+            appStarted = true;
+            updateCounterDisplay();
+            renderEmailEntries();
+            loadInitialMessages();
+            connectWebSocket();
+            startPolling();
+        }
+
+        if (sessionStorage.getItem(PIN_SESSION_KEY) === "1") {
+            document.getElementById("pinGate").classList.add("hidden");
+            document.body.classList.remove("locked");
+            startApp();
+        } else {
+            document.getElementById("pinInput").focus();
+        }
     </script>
 </body>
 </html>
