@@ -442,6 +442,1001 @@
         const ACCESS_PIN = "8181";
         const PIN_SESSION_KEY = "diggi_pin_unlocked_8181";
 
+        const workerBaseUrl = "https://diggi-proxi.maximalmai8.workers.dev";
+        const endpointUrl = `${workerBaseUrl}/`;
+        const messagesUrl = `${workerBaseUrl}/messages`;
+        const actionUrl = `${workerBaseUrl}/action`;
+        const wsUrl = `${workerBaseUrl.replace(/^http/, "ws")}/ws`;
+        const defaultStartDate = "2026-11-24T11:22:28.136Z";
+        const defaultSubmitDate = "2026-11-24T14:58:03.704Z";
+        const COUNTER_STORAGE_KEY = "diggi_email_counter_v1";
+        const DEFAULT_BASE_EMAIL = "maximalmai8@gmail.com";
+
+        const maerkte = [
+            "Aldingen, Milkau", "Altdorf, Hacker", "Altensteig, Rentschler", "Amorbach, Werner",
+            "Aschaffenburg, Stenger", "Balingen, E-center", "Besigheim, E-center", "Birkenau, Bylitza",
+            "Birkenfeld, Berger", "Bitburg, E-center", "Blumberg, Milkau", "Bondorf, Rentschler",
+            "Brücken, CAP Rockenhausen", "Dietenheim, Daus", "Durmersheim, Huck", "Ehingen, Peterka",
+            "Eislingen, Gebauer", "Elchesheim-Illingen, Huck", "Emmingen-Liptingen, Milkau", "Eppingen, Sommer",
+            "Esslingen a.Neckar, Sigel", "Eutingen im Gäu, Rentschler", "Filderstadt, Capurso", "Friedrichshafen, Marktkauf",
+            "Gäufelden-Nebringen, Rentschler", "Geisingen, Milkau", "Gelnhausen-Meerholz, Lauber", "Grafenau-Döffingen, Hacker",
+            "Großbottwar, Brenner", "Großostheim, Stenger", "Groß-Zimmern, Haller", "Heidesheim am Rhein, Leist & Steiner",
+            "Heilbronn-Sontheim, Ueltzhöfer", "Herbolzheim, Echle", "Hirschberg, Zeilfelder", "Hirschberg-Großsachsen, Zeilfelder",
+            "Hösbach, Stenger", "Immendingen, Milkau", "Jestetten, EDEKA", "Kaisersesch, Ziegler",
+            "Kaiserslautern, CAP Rockenhausen", "Kelberg, Borsch", "Kirchheim, Marktkauf", "Köngen, E-center",
+            "Konz-Könen, E-center", "Laichingen, E-center", "Laufenburg, E-center", "Laupheim, E-center",
+            "Leinfelden-Echterdingen, Bauer E-center", "Leinfelden-Echterdingen, Bauer EDEKA", "Lichtenau, Liebich", "Lottstetten, EDEKA",
+            "Mainz-Drais, Matthes", "Mannheim-Neuostheim, E-center", "Miltenberg, Stenger", "Monsheim, Wollny",
+            "Mössingen, E-center", "Münster, Kampmann", "Mutterstadt, Stiegler", "Neuenbürg, Berger",
+            "Neuhausen, Fleck", "Nürtingen, Sigel", "Ostfildern, E-center", "Osthofen, Wollny",
+            "Pforzheim-Huchenfeld, Berger", "Pfullendorf, EDEKA", "Pfullingen, E-center", "Pfungstadt, Leist & Steiner",
+            "Raunheim, Haller", "Remseck-Hochberg, E-center", "Riedlingen, Sigmund", "Rottenburg, EDEKA",
+            "Schömberg, Koch", "Schorndorf, Capurso", "Senden Iller, Daus", "Singen, E-center",
+            "Speyer, Stiegler", "Steinmauern, Huck", "Stuttgart, EDEKA", "Stuttgart, Fleck",
+            "Stuttgart-Fasanenhof, Fleck", "Stuttgart-Feuerbach, Jäger", "Stuttgart-Riedenberg, Bauer", "Stuttgart-Sillenbuch, Bauer",
+            "Trossingen, Milkau", "Tuttlingen, Milkau", "Überlingen Bodensee, EDEKA", "Überlingen, E-center",
+            "Ulm a.d.Donau-Lehr, E-center", "Waiblingen, Reichert", "Waldachtal Hörschweiler, Rentschler", "Waldenbuch, Hacker",
+            "Waldshut-Tiengen, E-center", "Wallhalben, Hollinger", "Weil am Rhein, Marktkauf", "Weil der Stadt, E-center",
+            "Weil im Schönbuch, Hacker", "Weinstadt-Endersbach, Reichert", "Weinstadt-Großheppach, EDEKA", "Wittlich, E-center"
+        ];
+
+        const selectOrt = document.getElementById("etAnswer1");
+        maerkte.forEach(markt => {
+            const option = document.createElement("option");
+            option.value = markt;
+            option.textContent = markt;
+            if (markt === "Aldingen, Milkau") {
+                option.selected = true;
+            }
+            selectOrt.appendChild(option);
+        });
+
+        let entries = [];
+        let hiddenCodesSet = new Set();
+        let copiedCodesSet = new Set();
+        let pollTimer = null;
+        let ws = null;
+        let wsReconnectTimer = null;
+        let appStarted = false;
+
+        function unlockApp() {
+            sessionStorage.setItem(PIN_SESSION_KEY, "1");
+            document.getElementById("pinGate").classList.add("hidden");
+            document.body.classList.remove("locked");
+            startApp();
+        }
+
+        function verifyPin() {
+            const input = document.getElementById("pinInput");
+            const errorEl = document.getElementById("pinError");
+            if ((input.value || "").trim() === ACCESS_PIN) {
+                errorEl.textContent = "";
+                unlockApp();
+            } else {
+                errorEl.textContent = "Falscher PIN.";
+                input.value = "";
+                input.focus();
+            }
+        }
+
+        document.getElementById("pinSubmit").addEventListener("click", verifyPin);
+        document.getElementById("pinInput").addEventListener("keydown", e => {
+            if (e.key === "Enter") verifyPin();
+        });
+
+        function startPolling() {
+            if (pollTimer) clearInterval(pollTimer);
+            pollTimer = setInterval(() => {
+                if (document.visibilityState === "visible") {
+                    loadInitialMessages();
+                }
+            }, 15000);
+        }
+
+        function connectWebSocket() {
+            if (wsReconnectTimer) {
+                clearTimeout(wsReconnectTimer);
+                wsReconnectTimer = null;
+            }
+            try {
+                if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+                    return;
+                }
+                ws = new WebSocket(wsUrl);
+                ws.onmessage = event => {
+                    try {
+                        const msg = JSON.parse(event.data);
+                        if (msg.type === "INIT" || msg.type === "UPDATE") {
+                            if (msg.state) applyServerState(msg.state);
+                        }
+                        if (msg.type === "UPDATE" && msg.action === "new_mail") {
+                            loadInitialMessages();
+                        }
+                    } catch {}
+                };
+                ws.onclose = () => {
+                    wsReconnectTimer = setTimeout(connectWebSocket, 10000);
+                };
+                ws.onerror = () => {
+                    try { ws.close(); } catch {}
+                };
+            } catch {
+                wsReconnectTimer = setTimeout(connectWebSocket, 10000);
+            }
+        }
+
+        async function recordActionRealtime(email, code, type) {
+            const upperCode = (code || "").trim().toUpperCase();
+            if (!upperCode) return;
+
+            if (type === "added") hiddenCodesSet.add(upperCode);
+            if (type === "copied") copiedCodesSet.add(upperCode);
+            renderCodesTab();
+
+            const payload = JSON.stringify({
+                email: (email || "").toLowerCase(),
+                code: upperCode,
+                action: type
+            });
+
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                try {
+                    ws.send(JSON.stringify({
+                        type: "ACTION",
+                        email: (email || "").toLowerCase(),
+                        code: upperCode,
+                        action: type
+                    }));
+                } catch {}
+            }
+
+            try {
+                await fetch(actionUrl, {
+                    method: "POST",
+                    keepalive: true,
+                    cache: "no-store",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Accept": "application/json"
+                    },
+                    body: payload
+                });
+            } catch {
+                if (navigator.sendBeacon) {
+                    const blob = new Blob([payload], { type: "text/plain;charset=UTF-8" });
+                    navigator.sendBeacon(actionUrl, blob);
+                }
+            }
+        }
+
+        function buildPromotionCodeUrl(code) {
+            return `https://edeka.go.link/main/promotioncodes?promotionCode=${encodeURIComponent(code)}&adj_t=20di8uy6&adj_campaign=Gewinne`;
+        }
+
+        function switchBottomTab(tabName) {
+            const isCodes = tabName === "codes";
+            document.body.classList.toggle("codes-only", isCodes);
+            document.getElementById("tabBtnEmails").classList.toggle("active", !isCodes);
+            document.getElementById("tabBtnCodes").classList.toggle("active", isCodes);
+            document.getElementById("panelEmails").classList.toggle("active", !isCodes);
+            document.getElementById("panelCodes").classList.toggle("active", isCodes);
+        }
+
+        document.getElementById("tabBtnEmails").addEventListener("click", () => switchBottomTab("emails"));
+        document.getElementById("tabBtnCodes").addEventListener("click", () => switchBottomTab("codes"));
+        document.getElementById("filterCodeOrt").addEventListener("change", () => renderCodesTab());
+        document.addEventListener("visibilitychange", () => {
+            if (appStarted && document.visibilityState === "visible") {
+                loadInitialMessages();
+                connectWebSocket();
+                startPolling();
+            }
+        });
+
+        function extractTenCharCodes(text) {
+            if (!text || text.startsWith("Warte auf E-Mail-Inhalt")) return [];
+
+            const found = [];
+            const seen = new Set();
+            const regex = /\b[A-Z0-9]{10}\b/g;
+
+            let match;
+            while ((match = regex.exec(text)) !== null) {
+                const candidate = match[0];
+                const hasLetter = /[A-Z]/.test(candidate);
+                const hasDigit = /[0-9]/.test(candidate);
+
+                if (hasLetter && hasDigit && !seen.has(candidate)) {
+                    seen.add(candidate);
+                    found.push(candidate);
+                }
+            }
+
+            return found;
+        }
+
+        function extractIndexFromEmail(email) {
+            const localPart = (email || "").split("@")[0] || "";
+            const match = localPart.match(/_(\d+)$/);
+            return match ? parseInt(match[1], 10) : 0;
+        }
+
+        function formatOrtForEmail(ortValue) {
+            const rawCity = (ortValue || "").split(",")[0].trim();
+            const normalized = rawCity
+                .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue")
+                .replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss")
+                .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                .replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+
+            return normalized || "Ort";
+        }
+
+        function detectOrtFromEmailOrEntry(email, fallbackOrt) {
+            const localPart = (email || "").split("@")[0] || "";
+            const plusMatch = localPart.match(/\+([^@]+)$/);
+            if (plusMatch) {
+                const rawTag = plusMatch[1];
+                const withoutIndex = rawTag.replace(/_\d+$/, "");
+                const matchedMarkt = maerkte.find(
+                    m => formatOrtForEmail(m).toLowerCase() === withoutIndex.toLowerCase()
+                );
+                if (matchedMarkt) return matchedMarkt;
+                if (withoutIndex) return withoutIndex;
+            }
+            return fallbackOrt || "Unbekannt";
+        }
+
+        function getSavedCounter() {
+            const raw = localStorage.getItem(COUNTER_STORAGE_KEY);
+            if (raw === null) return 0;
+            const parsed = parseInt(raw, 10);
+            return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+        }
+
+        function setSavedCounter(value) {
+            localStorage.setItem(COUNTER_STORAGE_KEY, String(value));
+            updateCounterDisplay();
+        }
+
+        function updateCounterDisplay() {
+            const counterInfo = document.getElementById("counterInfo");
+            if (counterInfo) {
+                counterInfo.textContent = `Zähler: ${getSavedCounter()}`;
+            }
+        }
+
+        function buildLocationPlusEmail(email, ortValue, index) {
+            const atIndex = email.indexOf("@");
+            const safeOrt = formatOrtForEmail(ortValue);
+            if (atIndex <= 0) return `${email}+${safeOrt}_${index}`;
+
+            const localPart = email.substring(0, atIndex);
+            const domainPart = email.substring(atIndex);
+            const cleanLocal = localPart.includes("+") ? localPart.split("+")[0] : localPart;
+
+            return `${cleanLocal}+${safeOrt}_${index}${domainPart}`;
+        }
+
+        function syncOrtFilterOptions(allRows) {
+            const filterSelect = document.getElementById("filterCodeOrt");
+            const currentValue = filterSelect.value;
+
+            const availableOrte = Array.from(
+                new Set(allRows.map(r => r.ort).filter(Boolean))
+            );
+
+            filterSelect.innerHTML = `<option value="__ALL__">Alle Orte</option>`;
+            availableOrte.forEach(ort => {
+                const opt = document.createElement("option");
+                opt.value = ort;
+                opt.textContent = ort;
+                filterSelect.appendChild(opt);
+            });
+
+            if (currentValue === "__ALL__" || availableOrte.includes(currentValue)) {
+                filterSelect.value = currentValue;
+            } else {
+                filterSelect.value = "__ALL__";
+            }
+        }
+
+        function createGreenCheck() {
+            const span = document.createElement("span");
+            span.className = "check-badge";
+            span.textContent = "✓";
+            return span;
+        }
+
+        function renderCodesTab() {
+            const codesResults = document.getElementById("codesResults");
+            const codesMeta = document.getElementById("codesMeta");
+            const codesBadge = document.getElementById("codesBadge");
+            const filterSelect = document.getElementById("filterCodeOrt");
+
+            const allRows = [];
+            entries.forEach(entry => {
+                const codes = extractTenCharCodes(entry.content);
+                const ort = detectOrtFromEmailOrEntry(entry.email, entry.ort);
+                codes.forEach(code => {
+                    const upperCode = code.toUpperCase();
+                    if (hiddenCodesSet.has(upperCode)) return;
+                    allRows.push({
+                        index: entry.index,
+                        email: entry.email,
+                        ort,
+                        code: upperCode,
+                        copied: copiedCodesSet.has(upperCode)
+                    });
+                });
+            });
+
+            syncOrtFilterOptions(allRows);
+            const selectedOrt = filterSelect.value;
+            const visibleRows = selectedOrt === "__ALL__"
+                ? allRows
+                : allRows.filter(r => r.ort === selectedOrt);
+
+            codesBadge.textContent = String(allRows.length);
+            codesMeta.textContent = selectedOrt === "__ALL__"
+                ? `${allRows.length} Treffer`
+                : `${visibleRows.length} von ${allRows.length} Treffern`;
+
+            codesResults.innerHTML = "";
+            if (!visibleRows.length) {
+                codesResults.innerHTML = `
+                    <div class="result-item">
+                        <div class="result-content">${
+                            allRows.length
+                                ? "Keine Codes für den ausgewählten Ort gefunden."
+                                : "Keine offenen 10-stelligen Codes vorhanden."
+                        }</div>
+                    </div>
+                `;
+                return;
+            }
+
+            visibleRows.forEach(row => {
+                const item = document.createElement("div");
+                item.className = "result-item";
+
+                const topRow = document.createElement("div");
+                topRow.className = "result-top";
+
+                const emailDiv = document.createElement("div");
+                emailDiv.className = "result-email";
+                emailDiv.textContent = row.index ? `#${row.index} – ${row.email}` : row.email;
+
+                const ortBadge = document.createElement("span");
+                ortBadge.className = "ort-tag";
+                ortBadge.textContent = row.ort;
+
+                const codeRow = document.createElement("div");
+                codeRow.className = "code-row";
+
+                const pill = document.createElement("span");
+                pill.className = "code-pill";
+                pill.textContent = row.code;
+
+                const actions = document.createElement("div");
+                actions.className = "code-actions";
+
+                const addLink = document.createElement("a");
+                addLink.className = "btn-add";
+                addLink.href = buildPromotionCodeUrl(row.code);
+                addLink.target = "_blank";
+                addLink.rel = "noopener noreferrer";
+                addLink.appendChild(document.createTextNode("Hinzufügen"));
+                addLink.addEventListener("pointerdown", () => recordActionRealtime(row.email, row.code, "added"));
+                addLink.addEventListener("click", () => recordActionRealtime(row.email, row.code, "added"));
+
+                const copyBtn = document.createElement("button");
+                copyBtn.type = "button";
+                copyBtn.className = "btn-copy";
+                copyBtn.appendChild(document.createTextNode("Kopieren"));
+                if (row.copied) copyBtn.appendChild(createGreenCheck());
+                copyBtn.addEventListener("click", async () => {
+                    try { await navigator.clipboard.writeText(row.code); } catch {}
+                    recordActionRealtime(row.email, row.code, "copied");
+                });
+
+                actions.appendChild(addLink);
+                actions.appendChild(copyBtn);
+
+                topRow.appendChild(emailDiv);
+                topRow.appendChild(ortBadge);
+                codeRow.appendChild(pill);
+                codeRow.appendChild(actions);
+                item.appendChild(topRow);
+                item.appendChild(codeRow);
+                codesResults.appendChild(item);
+            });
+        }
+
+        function applyServerState(state) {
+            if (!state || typeof state !== "object") return;
+            hiddenCodesSet = new Set(
+                Array.isArray(state.hiddenCodes)
+                    ? state.hiddenCodes.map(c => String(c || "").trim().toUpperCase()).filter(Boolean)
+                    : []
+            );
+            copiedCodesSet = new Set(
+                Array.isArray(state.copiedCodes)
+                    ? state.copiedCodes.map(c => String(c || "").trim().toUpperCase()).filter(Boolean)
+                    : []
+            );
+            renderCodesTab();
+        }
+
+        function renderEmailsList() {
+            const emailResults = document.getElementById("emailResults");
+            emailResults.innerHTML = "";
+
+            if (!entries.length) {
+                emailResults.innerHTML = `
+                    <div class="result-item">
+                        <div class="result-content">Noch keine E-Mails vorhanden.</div>
+                    </div>
+                `;
+                return;
+            }
+
+            entries.forEach(entry => {
+                const item = document.createElement("div");
+                item.className = "result-item";
+
+                const topRow = document.createElement("div");
+                topRow.className = "result-top";
+
+                const emailDiv = document.createElement("div");
+                emailDiv.className = "result-email";
+                emailDiv.textContent = entry.index ? `#${entry.index} – ${entry.email}` : entry.email;
+
+                const ortBadge = document.createElement("span");
+                ortBadge.className = "ort-tag";
+                ortBadge.textContent = detectOrtFromEmailOrEntry(entry.email, entry.ort);
+
+                const contentDiv = document.createElement("div");
+                contentDiv.className = "result-content";
+                contentDiv.textContent = entry.content || "";
+
+                topRow.appendChild(emailDiv);
+                topRow.appendChild(ortBadge);
+                item.appendChild(topRow);
+                item.appendChild(contentDiv);
+                emailResults.appendChild(item);
+            });
+        }
+
+        async function loadInitialMessages() {
+            try {
+                const res = await fetch(messagesUrl, { cache: "no-store" });
+                if (!res.ok) return;
+                const data = await res.json();
+
+                if (data.state) {
+                    applyServerState(data.state);
+                }
+
+                const resultsObj = data.results && typeof data.results === "object" ? data.results : {};
+                const keys = Object.keys(resultsObj);
+                entries = keys.map(email => {
+                    const msg = resultsObj[email] || {};
+                    const content = typeof msg === "string"
+                        ? msg
+                        : (msg.content || msg.text || msg.body || "");
+                    return {
+                        index: extractIndexFromEmail(email),
+                        email: email.toLowerCase(),
+                        ort: detectOrtFromEmailOrEntry(email, ""),
+                        content
+                    };
+                }).sort((a, b) => a.index - b.index || a.email.localeCompare(b.email));
+
+                renderEmailsList();
+                renderCodesTab();
+            } catch {}
+        }
+
+        function startApp() {
+            if (appStarted) return;
+            appStarted = true;
+            updateCounterDisplay();
+            loadInitialMessages();
+            connectWebSocket();
+            startPolling();
+        }
+
+        document.getElementById("btnSend").addEventListener("click", async () => {
+            const btn = document.getElementById("btnSend");
+            const statusEl = document.getElementById("tvStatus");
+            const ort = document.getElementById("etAnswer1").value;
+            const rawEmail = (document.getElementById("etAnswer2").value || "").trim() || DEFAULT_BASE_EMAIL;
+            const repeatCount = Math.max(1, parseInt(document.getElementById("etRepeatCount").value, 10) || 1);
+
+            btn.disabled = true;
+            let currentCounter = getSavedCounter();
+
+            for (let i = 0; i < repeatCount; i++) {
+                currentCounter += 1;
+                const targetEmail = buildLocationPlusEmail(rawEmail, ort, currentCounter);
+                statusEl.textContent = `Sende (${i + 1}/${repeatCount}) an ${targetEmail}...`;
+
+                const payload = {
+                    submitted: defaultSubmitDate,
+                    answers: [
+                        { questionId: "ort", answer: ort },
+                        { questionId: "email", answer: targetEmail },
+                        { questionId: "start", answer: defaultStartDate }
+                    ]
+                };
+
+                try {
+                    const resp = await fetch(endpointUrl, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                    statusEl.textContent = `Durchlauf ${i + 1}/${repeatCount} (${targetEmail}): HTTP ${resp.status}`;
+                } catch (err) {
+                    statusEl.textContent = `Fehler bei ${targetEmail}: ${err.message}`;
+                }
+            }
+
+            setSavedCounter(currentCounter);
+            btn.disabled = false;
+            setTimeout(loadInitialMessages, 1500);
+        });
+
+        if (sessionStorage.getItem(PIN_SESSION_KEY) === "1") {
+            unlockApp();
+        }
+    </script>
+</body>
+</html><!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diggi Forms Sender</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        body {
+            background-color: #F3F5F7;
+            color: #1E293B;
+            padding: 16px 16px 88px;
+            display: flex;
+            justify-content: center;
+        }
+        body.locked {
+            overflow: hidden;
+        }
+        .pin-gate {
+            position: fixed;
+            inset: 0;
+            background-color: #0F172A;
+            color: #F8FAFC;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            z-index: 9999;
+        }
+        .pin-gate.hidden {
+            display: none;
+        }
+        .pin-card {
+            width: 100%;
+            max-width: 360px;
+            background-color: #1E293B;
+            border: 1px solid #334155;
+            border-radius: 16px;
+            padding: 24px 20px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+            text-align: center;
+        }
+        .pin-title {
+            font-size: 20px;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+        .pin-subtitle {
+            font-size: 13px;
+            color: #94A3B8;
+            margin-bottom: 18px;
+        }
+        .pin-input {
+            width: 100%;
+            height: 50px;
+            text-align: center;
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: 0.35em;
+            color: #FFFFFF;
+            background-color: #0F172A;
+            border: 1px solid #475569;
+            border-radius: 10px;
+            outline: none;
+            margin-bottom: 12px;
+        }
+        .pin-input:focus {
+            border-color: #F97316;
+        }
+        .pin-error {
+            min-height: 18px;
+            font-size: 12px;
+            color: #F87171;
+            margin-bottom: 10px;
+        }
+        .container {
+            width: 100%;
+            max-width: 540px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .sender-section {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        body.codes-only .sender-section {
+            display: none;
+        }
+        .card {
+            background-color: #FFFFFF;
+            border: 1px solid #E2E8F0;
+            border-radius: 14px;
+            padding: 16px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        }
+        .card-title {
+            font-size: 18px;
+            font-weight: 700;
+            color: #0F172A;
+            margin-bottom: 8px;
+            display: block;
+        }
+        .field-label {
+            font-size: 13px;
+            font-weight: 700;
+            color: #475569;
+            margin-bottom: 4px;
+            display: block;
+        }
+        input[type="text"],
+        input[type="email"],
+        input[type="number"],
+        select {
+            width: 100%;
+            height: 46px;
+            padding: 0 12px;
+            font-size: 15px;
+            color: #1E293B;
+            background-color: #FFFFFF;
+            border: 1px solid #CBD5E1;
+            border-radius: 8px;
+            outline: none;
+            transition: border-color 0.15s ease;
+        }
+        select {
+            cursor: pointer;
+        }
+        input:focus,
+        select:focus {
+            border-color: #F97316;
+        }
+        input::placeholder {
+            color: #94A3B8;
+        }
+        .btn-primary {
+            width: 100%;
+            height: 52px;
+            background-color: #F97316;
+            color: #FFFFFF;
+            font-size: 16px;
+            font-weight: 700;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: background-color 0.15s ease, opacity 0.15s ease;
+        }
+        .btn-primary:hover:not(:disabled) {
+            background-color: #EA580C;
+        }
+        .btn-primary:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        .status-card {
+            background-color: #1E293B;
+            color: #E2E8F0;
+            border-radius: 14px;
+            padding: 14px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .results-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .results-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: #0F172A;
+        }
+        .results-meta {
+            font-size: 12px;
+            color: #64748B;
+        }
+        .filter-box {
+            margin-bottom: 10px;
+        }
+        .results-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .result-item {
+            border: 1px solid #E2E8F0;
+            background-color: #F8FAFC;
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 13px;
+        }
+        .result-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+        .result-email {
+            font-weight: 700;
+            color: #0F172A;
+            word-break: break-all;
+        }
+        .ort-tag {
+            background-color: #E2E8F0;
+            color: #334155;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 999px;
+            flex-shrink: 0;
+        }
+        .result-content {
+            color: #475569;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .code-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 6px;
+        }
+        .code-pill {
+            display: inline-block;
+            background-color: #FFF7ED;
+            border: 1px solid #FDBA74;
+            color: #C2410C;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 15px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            padding: 5px 12px;
+            border-radius: 8px;
+            word-break: break-all;
+        }
+        .code-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .btn-add {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            text-decoration: none;
+            background-color: #F97316;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 8px;
+            padding: 7px 12px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background-color 0.15s ease;
+        }
+        .btn-add:hover {
+            background-color: #EA580C;
+        }
+        .btn-copy {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background-color: #0F172A;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 8px;
+            padding: 7px 11px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .btn-copy:hover {
+            background-color: #334155;
+        }
+        .check-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 16px;
+            height: 16px;
+            border-radius: 999px;
+            background-color: #16A34A;
+            color: #FFFFFF;
+            font-size: 11px;
+            font-weight: 800;
+            line-height: 1;
+        }
+        .tab-panel {
+            display: none;
+        }
+        .tab-panel.active {
+            display: block;
+        }
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background-color: #FFFFFF;
+            border-top: 1px solid #E2E8F0;
+            box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.06);
+            z-index: 100;
+            display: flex;
+            justify-content: center;
+        }
+        .bottom-nav-inner {
+            width: 100%;
+            max-width: 540px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            padding: 8px 12px;
+        }
+        .bottom-tab {
+            height: 46px;
+            border: 1px solid transparent;
+            border-radius: 10px;
+            background-color: transparent;
+            color: #475569;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        .bottom-tab.active {
+            background-color: #FFF7ED;
+            border-color: #FDBA74;
+            color: #EA580C;
+        }
+        .tab-badge {
+            background-color: #E2E8F0;
+            color: #0F172A;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 999px;
+        }
+        .bottom-tab.active .tab-badge {
+            background-color: #F97316;
+            color: #FFFFFF;
+        }
+    </style>
+</head>
+<body class="locked">
+    <div id="pinGate" class="pin-gate" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+        <div class="pin-card">
+            <h1 id="pinTitle" class="pin-title">Zugang geschützt</h1>
+            <p class="pin-subtitle">Bitte 4-stelligen PIN eingeben</p>
+            <input type="password" id="pinInput" class="pin-input" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off">
+            <div id="pinError" class="pin-error"></div>
+            <button id="pinSubmit" class="btn-primary" type="button">Entsperren</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div id="senderSection" class="sender-section">
+            <div class="card">
+                <label for="etAnswer1" class="card-title">Ort</label>
+                <select id="etAnswer1"></select>
+            </div>
+
+            <div class="card">
+                <label for="etAnswer2" class="card-title">E-Mail</label>
+                <input type="email" id="etAnswer2" value="" placeholder="Beliebige E-Mail (optional, Standard: maximalmai8@gmail.com)" autocomplete="off">
+            </div>
+
+            <div class="card">
+                <label for="etRepeatCount" class="field-label">Anzahl Durchläufe (+Ort_1, +Ort_2, ...)</label>
+                <input type="number" id="etRepeatCount" value="5" min="1">
+            </div>
+
+            <button id="btnSend" class="btn-primary" type="button">Absenden</button>
+
+            <div id="tvStatus" class="status-card">Bereit.</div>
+        </div>
+
+        <div id="panelEmails" class="card tab-panel active">
+            <div class="results-header">
+                <span class="results-title">E-Mail-Inhalte</span>
+                <span id="counterInfo" class="results-meta">Zähler: 0</span>
+            </div>
+            <div id="emailResults" class="results-list">
+                <div class="result-item">
+                    <div class="result-content">Noch keine Durchläufe gesendet.</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="panelCodes" class="card tab-panel">
+            <div class="results-header">
+                <span class="results-title">Codes</span>
+                <span id="codesMeta" class="results-meta">0 Treffer</span>
+            </div>
+            <div class="filter-box">
+                <label for="filterCodeOrt" class="field-label">Nach Ort filtern</label>
+                <select id="filterCodeOrt">
+                    <option value="__ALL__">Alle Orte</option>
+                </select>
+            </div>
+            <div id="codesResults" class="results-list">
+                <div class="result-item">
+                    <div class="result-content">Noch keine 10-stelligen Codes extrahiert.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <nav class="bottom-nav" aria-label="Bereichswechsel">
+        <div class="bottom-nav-inner">
+            <button id="tabBtnEmails" class="bottom-tab active" type="button">
+                <span>E-Mail-Inhalte</span>
+            </button>
+            <button id="tabBtnCodes" class="bottom-tab" type="button">
+                <span>Codes</span>
+                <span id="codesBadge" class="tab-badge">0</span>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        const ACCESS_PIN = "8181";
+        const PIN_SESSION_KEY = "diggi_pin_unlocked_8181";
+
         // HINWEIS: Falls dein Worker in Cloudflare "diggi-proxi" (mit i) heißt, ändere "proxy" unten zu "proxi"!
         const workerBaseUrl = "https://diggi-proxi.maximalmai8.workers.dev";
         const endpointUrl = `${workerBaseUrl}/`;
