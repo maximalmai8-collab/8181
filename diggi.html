@@ -375,32 +375,26 @@
 
     <div class="container">
         <div id="senderSection" class="sender-section">
-            <!-- 1. Titel: Ort -->
             <div class="card">
                 <label for="etAnswer1" class="card-title">Ort</label>
                 <select id="etAnswer1"></select>
             </div>
 
-            <!-- 2. Titel: E-Mail -->
             <div class="card">
                 <label for="etAnswer2" class="card-title">E-Mail</label>
                 <input type="email" id="etAnswer2" value="" placeholder="Beliebige E-Mail (optional, Standard: maximalmai8@gmail.com)" autocomplete="off">
             </div>
 
-            <!-- Durchläufe -->
             <div class="card">
                 <label for="etRepeatCount" class="field-label">Anzahl Durchläufe (+Ort_1, +Ort_2, ...)</label>
                 <input type="number" id="etRepeatCount" value="5" min="1">
             </div>
 
-            <!-- Senden-Button -->
             <button id="btnSend" class="btn-primary" type="button">Absenden</button>
 
-            <!-- Status-Log -->
             <div id="tvStatus" class="status-card">Bereit.</div>
         </div>
 
-        <!-- Tab 1: E-Mail-Inhalte -->
         <div id="panelEmails" class="card tab-panel active">
             <div class="results-header">
                 <span class="results-title">E-Mail-Inhalte</span>
@@ -413,7 +407,6 @@
             </div>
         </div>
 
-        <!-- Tab 2: Extrahierte Codes -->
         <div id="panelCodes" class="card tab-panel">
             <div class="results-header">
                 <span class="results-title">Codes</span>
@@ -433,7 +426,6 @@
         </div>
     </div>
 
-    <!-- Bottom Navigation -->
     <nav class="bottom-nav" aria-label="Bereichswechsel">
         <div class="bottom-nav-inner">
             <button id="tabBtnEmails" class="bottom-tab active" type="button">
@@ -450,7 +442,8 @@
         const ACCESS_PIN = "8181";
         const PIN_SESSION_KEY = "diggi_pin_unlocked_8181";
 
-        const workerBaseUrl = "https://diggi-proxy.maximalmai8.workers.dev";
+        // HINWEIS: Falls dein Worker in Cloudflare "diggi-proxi" (mit i) heißt, ändere "proxy" unten zu "proxi"!
+        const workerBaseUrl = "https://diggi-proxi.maximalmai8.workers.dev";
         const endpointUrl = `${workerBaseUrl}/`;
         const messagesUrl = `${workerBaseUrl}/messages`;
         const actionUrl = `${workerBaseUrl}/action`;
@@ -461,106 +454,31 @@
         const DEFAULT_BASE_EMAIL = "maximalmai8@gmail.com";
 
         const maerkte = [
-            "Aldingen, Milkau",
-            "Altdorf, Hacker",
-            "Altensteig, Rentschler",
-            "Amorbach, Werner",
-            "Aschaffenburg, Stenger",
-            "Balingen, E-center",
-            "Besigheim, E-center",
-            "Birkenau, Bylitza",
-            "Birkenfeld, Berger",
-            "Bitburg, E-center",
-            "Blumberg, Milkau",
-            "Bondorf, Rentschler",
-            "Brücken, CAP Rockenhausen",
-            "Dietenheim, Daus",
-            "Durmersheim, Huck",
-            "Ehingen, Peterka",
-            "Eislingen, Gebauer",
-            "Elchesheim-Illingen, Huck",
-            "Emmingen-Liptingen, Milkau",
-            "Eppingen, Sommer",
-            "Esslingen a.Neckar, Sigel",
-            "Eutingen im Gäu, Rentschler",
-            "Filderstadt, Capurso",
-            "Friedrichshafen, Marktkauf",
-            "Gäufelden-Nebringen, Rentschler",
-            "Geisingen, Milkau",
-            "Gelnhausen-Meerholz, Lauber",
-            "Grafenau-Döffingen, Hacker",
-            "Großbottwar, Brenner",
-            "Großostheim, Stenger",
-            "Groß-Zimmern, Haller",
-            "Heidesheim am Rhein, Leist & Steiner",
-            "Heilbronn-Sontheim, Ueltzhöfer",
-            "Herbolzheim, Echle",
-            "Hirschberg, Zeilfelder",
-            "Hirschberg-Großsachsen, Zeilfelder",
-            "Hösbach, Stenger",
-            "Immendingen, Milkau",
-            "Jestetten, EDEKA",
-            "Kaisersesch, Ziegler",
-            "Kaiserslautern, CAP Rockenhausen",
-            "Kelberg, Borsch",
-            "Kirchheim, Marktkauf",
-            "Köngen, E-center",
-            "Konz-Könen, E-center",
-            "Laichingen, E-center",
-            "Laufenburg, E-center",
-            "Laupheim, E-center",
-            "Leinfelden-Echterdingen, Bauer E-center",
-            "Leinfelden-Echterdingen, Bauer EDEKA",
-            "Lichtenau, Liebich",
-            "Lottstetten, EDEKA",
-            "Mainz-Drais, Matthes",
-            "Mannheim-Neuostheim, E-center",
-            "Miltenberg, Stenger",
-            "Monsheim, Wollny",
-            "Mössingen, E-center",
-            "Münster, Kampmann",
-            "Mutterstadt, Stiegler",
-            "Neuenbürg, Berger",
-            "Neuhausen, Fleck",
-            "Nürtingen, Sigel",
-            "Ostfildern, E-center",
-            "Osthofen, Wollny",
-            "Pforzheim-Huchenfeld, Berger",
-            "Pfullendorf, EDEKA",
-            "Pfullingen, E-center",
-            "Pfungstadt, Leist & Steiner",
-            "Raunheim, Haller",
-            "Remseck-Hochberg, E-center",
-            "Riedlingen, Sigmund",
-            "Rottenburg, EDEKA",
-            "Schömberg, Koch",
-            "Schorndorf, Capurso",
-            "Senden Iller, Daus",
-            "Singen, E-center",
-            "Speyer, Stiegler",
-            "Steinmauern, Huck",
-            "Stuttgart, EDEKA",
-            "Stuttgart, Fleck",
-            "Stuttgart-Fasanenhof, Fleck",
-            "Stuttgart-Feuerbach, Jäger",
-            "Stuttgart-Riedenberg, Bauer",
-            "Stuttgart-Sillenbuch, Bauer",
-            "Trossingen, Milkau",
-            "Tuttlingen, Milkau",
-            "Überlingen Bodensee, EDEKA",
-            "Überlingen, E-center",
-            "Ulm a.d.Donau-Lehr, E-center",
-            "Waiblingen, Reichert",
-            "Waldachtal Hörschweiler, Rentschler",
-            "Waldenbuch, Hacker",
-            "Waldshut-Tiengen, E-center",
-            "Wallhalben, Hollinger",
-            "Weil am Rhein, Marktkauf",
-            "Weil der Stadt, E-center",
-            "Weil im Schönbuch, Hacker",
-            "Weinstadt-Endersbach, Reichert",
-            "Weinstadt-Großheppach, EDEKA",
-            "Wittlich, E-center"
+            "Aldingen, Milkau", "Altdorf, Hacker", "Altensteig, Rentschler", "Amorbach, Werner",
+            "Aschaffenburg, Stenger", "Balingen, E-center", "Besigheim, E-center", "Birkenau, Bylitza",
+            "Birkenfeld, Berger", "Bitburg, E-center", "Blumberg, Milkau", "Bondorf, Rentschler",
+            "Brücken, CAP Rockenhausen", "Dietenheim, Daus", "Durmersheim, Huck", "Ehingen, Peterka",
+            "Eislingen, Gebauer", "Elchesheim-Illingen, Huck", "Emmingen-Liptingen, Milkau", "Eppingen, Sommer",
+            "Esslingen a.Neckar, Sigel", "Eutingen im Gäu, Rentschler", "Filderstadt, Capurso", "Friedrichshafen, Marktkauf",
+            "Gäufelden-Nebringen, Rentschler", "Geisingen, Milkau", "Gelnhausen-Meerholz, Lauber", "Grafenau-Döffingen, Hacker",
+            "Großbottwar, Brenner", "Großostheim, Stenger", "Groß-Zimmern, Haller", "Heidesheim am Rhein, Leist & Steiner",
+            "Heilbronn-Sontheim, Ueltzhöfer", "Herbolzheim, Echle", "Hirschberg, Zeilfelder", "Hirschberg-Großsachsen, Zeilfelder",
+            "Hösbach, Stenger", "Immendingen, Milkau", "Jestetten, EDEKA", "Kaisersesch, Ziegler",
+            "Kaiserslautern, CAP Rockenhausen", "Kelberg, Borsch", "Kirchheim, Marktkauf", "Köngen, E-center",
+            "Konz-Könen, E-center", "Laichingen, E-center", "Laufenburg, E-center", "Laupheim, E-center",
+            "Leinfelden-Echterdingen, Bauer E-center", "Leinfelden-Echterdingen, Bauer EDEKA", "Lichtenau, Liebich", "Lottstetten, EDEKA",
+            "Mainz-Drais, Matthes", "Mannheim-Neuostheim, E-center", "Miltenberg, Stenger", "Monsheim, Wollny",
+            "Mössingen, E-center", "Münster, Kampmann", "Mutterstadt, Stiegler", "Neuenbürg, Berger",
+            "Neuhausen, Fleck", "Nürtingen, Sigel", "Ostfildern, E-center", "Osthofen, Wollny",
+            "Pforzheim-Huchenfeld, Berger", "Pfullendorf, EDEKA", "Pfullingen, E-center", "Pfungstadt, Leist & Steiner",
+            "Raunheim, Haller", "Remseck-Hochberg, E-center", "Riedlingen, Sigmund", "Rottenburg, EDEKA",
+            "Schömberg, Koch", "Schorndorf, Capurso", "Senden Iller, Daus", "Singen, E-center",
+            "Speyer, Stiegler", "Steinmauern, Huck", "Stuttgart, EDEKA", "Stuttgart, Fleck",
+            "Stuttgart-Fasanenhof, Fleck", "Stuttgart-Feuerbach, Jäger", "Stuttgart-Riedenberg, Bauer", "Stuttgart-Sillenbuch, Bauer",
+            "Trossingen, Milkau", "Tuttlingen, Milkau", "Überlingen Bodensee, EDEKA", "Überlingen, E-center",
+            "Ulm a.d.Donau-Lehr, E-center", "Waiblingen, Reichert", "Waldachtal Hörschweiler, Rentschler", "Waldenbuch, Hacker",
+            "Waldshut-Tiengen, E-center", "Wallhalben, Hollinger", "Weil am Rhein, Marktkauf", "Weil der Stadt, E-center",
+            "Weil im Schönbuch, Hacker", "Weinstadt-Endersbach, Reichert", "Weinstadt-Großheppach, EDEKA", "Wittlich, E-center"
         ];
 
         const selectOrt = document.getElementById("etAnswer1");
@@ -635,19 +553,13 @@
                         if (msg.type === "UPDATE" && msg.action === "new_mail") {
                             loadInitialMessages();
                         }
-                    } catch {
-                        // Ignorieren
-                    }
+                    } catch {}
                 };
                 ws.onclose = () => {
                     wsReconnectTimer = setTimeout(connectWebSocket, 3000);
                 };
                 ws.onerror = () => {
-                    try {
-                        ws.close();
-                    } catch {
-                        // Ignorieren
-                    }
+                    try { ws.close(); } catch {}
                 };
             } catch {
                 wsReconnectTimer = setTimeout(connectWebSocket, 5000);
@@ -658,12 +570,8 @@
             const upperCode = (code || "").trim().toUpperCase();
             if (!upperCode) return;
 
-            if (type === "added") {
-                hiddenCodesSet.add(upperCode);
-            }
-            if (type === "copied") {
-                copiedCodesSet.add(upperCode);
-            }
+            if (type === "added") hiddenCodesSet.add(upperCode);
+            if (type === "copied") copiedCodesSet.add(upperCode);
             renderCodesTab();
 
             const payload = JSON.stringify({
@@ -680,9 +588,7 @@
                         code: upperCode,
                         action: type
                     }));
-                } catch {
-                    // Ignorieren
-                }
+                } catch {}
             }
 
             try {
@@ -793,17 +699,10 @@
         function formatOrtForEmail(ortValue) {
             const rawCity = (ortValue || "").split(",")[0].trim();
             const normalized = rawCity
-                .replace(/ä/g, "ae")
-                .replace(/ö/g, "oe")
-                .replace(/ü/g, "ue")
-                .replace(/Ä/g, "Ae")
-                .replace(/Ö/g, "Oe")
-                .replace(/Ü/g, "Ue")
-                .replace(/ß/g, "ss")
-                .normalize("NFD")
-                .replace(/[\u0300-\u036f]/g, "")
-                .replace(/[^A-Za-z0-9]+/g, "_")
-                .replace(/^_+|_+$/g, "");
+                .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue")
+                .replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss")
+                .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                .replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 
             return normalized || "Ort";
         }
@@ -836,10 +735,7 @@
                 filterSelect.appendChild(opt);
             });
 
-            if (
-                currentValue === "__ALL__" ||
-                availableOrte.includes(currentValue)
-            ) {
+            if (currentValue === "__ALL__" || availableOrte.includes(currentValue)) {
                 filterSelect.value = currentValue;
             } else {
                 filterSelect.value = "__ALL__";
@@ -878,16 +774,14 @@
 
             syncOrtFilterOptions(allRows);
             const selectedOrt = filterSelect.value;
-            const visibleRows =
-                selectedOrt === "__ALL__"
-                    ? allRows
-                    : allRows.filter(r => r.ort === selectedOrt);
+            const visibleRows = selectedOrt === "__ALL__"
+                ? allRows
+                : allRows.filter(r => r.ort === selectedOrt);
 
             codesBadge.textContent = String(allRows.length);
-            codesMeta.textContent =
-                selectedOrt === "__ALL__"
-                    ? `${allRows.length} ${allRows.length === 1 ? "Treffer" : "Treffer"}`
-                    : `${visibleRows.length} von ${allRows.length} Treffern`;
+            codesMeta.textContent = selectedOrt === "__ALL__"
+                ? `${allRows.length} Treffer`
+                : `${visibleRows.length} von ${allRows.length} Treffern`;
 
             codesResults.innerHTML = "";
             if (!visibleRows.length) {
@@ -934,26 +828,16 @@
                 addLink.target = "_blank";
                 addLink.rel = "noopener noreferrer";
                 addLink.appendChild(document.createTextNode("Hinzufügen"));
-                addLink.addEventListener("pointerdown", () => {
-                    recordActionRealtime(row.email, row.code, "added");
-                });
-                addLink.addEventListener("click", () => {
-                    recordActionRealtime(row.email, row.code, "added");
-                });
+                addLink.addEventListener("pointerdown", () => recordActionRealtime(row.email, row.code, "added"));
+                addLink.addEventListener("click", () => recordActionRealtime(row.email, row.code, "added"));
 
                 const copyBtn = document.createElement("button");
                 copyBtn.type = "button";
                 copyBtn.className = "btn-copy";
                 copyBtn.appendChild(document.createTextNode("Kopieren"));
-                if (row.copied) {
-                    copyBtn.appendChild(createGreenCheck());
-                }
+                if (row.copied) copyBtn.appendChild(createGreenCheck());
                 copyBtn.addEventListener("click", async () => {
-                    try {
-                        await navigator.clipboard.writeText(row.code);
-                    } catch {
-                        // Fallback für eingeschränkte Browser-Kontexte
-                    }
+                    try { await navigator.clipboard.writeText(row.code); } catch {}
                     recordActionRealtime(row.email, row.code, "copied");
                 });
 
@@ -1054,10 +938,7 @@
 
                     const existing = byEmail.get(lowerEmail);
                     if (existing) {
-                        byEmail.set(lowerEmail, {
-                            ...existing,
-                            content
-                        });
+                        byEmail.set(lowerEmail, { ...existing, content });
                     } else {
                         const idx = extractIndexFromEmail(lowerEmail);
                         const ort = detectOrtFromEmailOrEntry(lowerEmail, "");
@@ -1080,9 +961,7 @@
                 }
 
                 renderEmailEntries();
-            } catch {
-                // Ignorieren, falls noch keine Nachrichten vorhanden sind
-            }
+            } catch {}
         }
 
         function buildRequestPayload(answer1, answer2) {
